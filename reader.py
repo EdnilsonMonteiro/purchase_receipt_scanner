@@ -38,14 +38,15 @@ def status():
         with open(os.path.join(folder(), "status.json"), encoding="utf-8") as f:
             s = json.load(f)
     except (OSError, ValueError):
-        return {"state": "missing", "step": "", "percent": 0, "error": ""}
+        return {"state": "missing", "step": "", "percent": 0, "error": "", "outdated": False}
     state = {"pronto": "ready", "baixando": "downloading"}.get(s["estado"], "error")
     error = s["erro"]
     if state == "downloading" and time.time() - s["hora"] > 60:
         state, error = "error", "O download foi interrompido. Tente de novo."
-    if state == "ready" and s["versao"] != VERSAO:
+    outdated = state == "ready" and s["versao"] != VERSAO
+    if outdated:
         state = "missing"
-    return {"state": state, "step": s["etapa"], "percent": s["pct"], "error": error}
+    return {"state": state, "step": s["etapa"], "percent": s["pct"], "error": error, "outdated": outdated}
 
 
 def download():
@@ -68,6 +69,28 @@ def remove():
     for name in ("status.json", "download.log"):
         if os.path.exists(os.path.join(folder(), name)):
             os.remove(os.path.join(folder(), name))
+
+
+def convert(raw):
+    """JPEG a partir de HEIC, PDF e outros formatos que o navegador não mostra."""
+    if status()["state"] != "ready":
+        raise ReaderError("O leitor de notas ainda não foi baixado neste servidor.")
+    with tempfile.TemporaryDirectory(prefix="nota_") as tmp:
+        source, target = os.path.join(tmp, "original"), os.path.join(tmp, "foto.jpg")
+        with open(source, "wb") as f:
+            f.write(raw)
+        try:
+            p = subprocess.run(
+                [sys.executable, os.path.join(ENGINE, "converter.py"), source, target, os.path.join(folder(), "lib")],
+                capture_output=True, timeout=60, cwd=tmp, check=False, **SEM_JANELA,
+            )
+        except subprocess.TimeoutExpired as e:
+            raise ReaderError("O arquivo é grande demais para converter.") from e
+        if p.returncode or not os.path.exists(target):
+            message = p.stderr.decode(errors="replace").strip() if p.returncode == 2 else ""
+            raise ReaderError(message or "Este arquivo não abre como foto. Envie JPG, PNG, WEBP, HEIC, TIFF ou PDF.")
+        with open(target, "rb") as f:
+            return f.read()
 
 
 def run(payload, photos=(), threads=0):

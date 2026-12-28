@@ -83,9 +83,16 @@ class TestScan(ScanCase):
         with self.assertRaises(AccessError):
             self.Scan.with_user(outsider).send_photos([photo("nota_exemplo.jpg")])
 
+    def test_converts_what_browsers_do_not_open(self):
+        with open(os.path.join(DATA, "nota_exemplo.jpg"), "rb") as f, patch.object(reader, "convert", return_value=f.read()) as convert:
+            scan = self.Scan.browse(self.Scan.send_photos([photo("nota_exemplo.heic")]))
+            self.assertEqual((convert.call_count, scan.photo_ids.name), (1, "nota_exemplo.jpg"))
+            self.Scan.send_photos([photo("nota_exemplo.jpg")])
+            self.assertEqual(convert.call_count, 1, "JPG não passa pela conversão")
+
     def test_rejects_other_files(self):
-        with self.assertRaises(UserError):
-            self.Scan.send_photos([{"name": "x.jpg", "data": base64.b64encode(b"%PDF-1.4 nada").decode()}])
+        with patch.object(reader, "convert", side_effect=reader.ReaderError("não abre")), self.assertRaises(UserError):
+            self.Scan.send_photos([{"name": "x.docx", "data": base64.b64encode(b"PK nada").decode()}])
 
     def test_order_from_note(self):
         scan = self.scan(result([item("CERV BRHMA DUPLO", 10, 38.9, self.beer), item("GELO", 12, 7.9, self.ice)], partner_id=self.vendor.id, fornecedores=[{"nota": 1.5, "partner_id": self.vendor.id, "motivo": "nome na nota"}]))
@@ -192,6 +199,18 @@ class TestReader(ScanCase):
         self.assertTrue(scan.matches)
         self.assertEqual(scan.partner_id.name, self.vendor.name)
         self.assertEqual(scan.line_ids[0].product_id.name, self.beer.name, "BRHMA deve virar Brahma")
+
+    def test_heic_and_pdf(self):
+        for name in ("nota_exemplo.heic", "nota_exemplo.pdf"):
+            with self.subTest(name):
+                scan = self.read(name)
+                self.assertTrue(scan.matches)
+                self.assertEqual(len(scan.line_ids), 6)
+
+    def test_convert_refuses_garbage(self):
+        for raw in (b"PK\x03\x04 nada", b"%PDF-1.4 nada", b"<svg xmlns='http://www.w3.org/2000/svg'/>"):
+            with self.assertRaises(reader.ReaderError):
+                reader.convert(raw)
 
     def test_bad_photo_then_another(self):
         scan = self.read("nota_borrada.jpg")

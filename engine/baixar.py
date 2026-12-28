@@ -12,7 +12,7 @@ import threading
 import time
 import urllib.request
 
-VERSAO = "1"
+VERSAO = "2"
 BASE = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/"
 MODELOS = {
     "PP-OCRv6_det_small.onnx": (BASE + "det/PP-OCRv6_det_small.onnx", "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f"),
@@ -59,7 +59,7 @@ def bibliotecas(pasta):
     for l in p.stdout:
         ultimas = (ultimas + [l.strip()])[-6:]
         n += "Downloading" in l; instalando = instalando or "Installing" in l
-        status(pasta, "baixando", "Instalando as bibliotecas" if instalando else "Baixando as bibliotecas", min(10 + 13 * n, 65))
+        status(pasta, "baixando", "Instalando as bibliotecas" if instalando else "Baixando as bibliotecas", min(10 + 8 * n, 65))
     if p.wait():
         fim = " ".join(ultimas)
         if "No module named pip" in fim: raise RuntimeError("O servidor não tem o pip. Instale o pacote python3-pip no servidor e tente de novo.")
@@ -81,7 +81,7 @@ def modelos(pasta):
 
 def testar(pasta):
     status(pasta, "baixando", "Testando a leitura", 92)
-    c = "import sys; sys.path[1:1]=sys.argv[1:3]; import cv2,numpy as np,ocr,rapidfuzz; o=ocr.Ocr(sys.argv[3],2); im=np.full((200,900,3),255,np.uint8); cv2.putText(im,'TOTAL 123,45',(40,120),0,2.2,(0,0,0),5); assert '123' in ' '.join(t for _,t,_ in o.ler(im))"
+    c = "import sys; sys.path[1:1]=sys.argv[1:3]; import cv2,numpy as np,ocr,rapidfuzz,PIL.Image,pillow_heif,pypdfium2; o=ocr.Ocr(sys.argv[3],2); im=np.full((200,900,3),255,np.uint8); cv2.putText(im,'TOTAL 123,45',(40,120),0,2.2,(0,0,0),5); assert '123' in ' '.join(t for _,t,_ in o.ler(im))"
     r = subprocess.run([sys.executable, "-c", c, AQUI, os.path.join(pasta, "lib"), os.path.join(pasta, "modelos")], capture_output=True, text=True, errors="replace", timeout=180)
     if r.returncode: raise RuntimeError("O leitor foi baixado, mas não funcionou neste servidor: " + r.stderr.strip()[-400:])
 

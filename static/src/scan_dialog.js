@@ -7,6 +7,7 @@ import { standardWidgetProps } from "@web/views/widgets/standard_widget_props";
 import { ReaderStatus } from "./reader_status";
 
 const MAX_SIDE = 4000;
+const MAX_BYTES = 25 * 1024 * 1024;
 
 function toBase64(blob) {
     return new Promise((resolve, reject) => {
@@ -18,11 +19,15 @@ function toBase64(blob) {
 }
 
 async function prepare(file) {
+    if (file.size > MAX_BYTES) {
+        throw new Error("O arquivo passa de 25 MB. Envie um menor.");
+    }
     let bitmap;
     try {
         bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     } catch {
-        throw new Error("Este arquivo não abre como foto. Envie uma imagem JPG ou PNG.");
+        // HEIC fora do Safari, PDF, TIFF: o servidor converte
+        return { photo: { name: file.name, data: await toBase64(file) }, preview: null };
     }
     const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
     let blob = file;
@@ -34,7 +39,7 @@ async function prepare(file) {
         blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.93));
     }
     bitmap.close();
-    return { name: file.name || "nota.jpg", data: await toBase64(blob) };
+    return { photo: { name: file.name || "nota.jpg", data: await toBase64(blob) }, preview: blob };
 }
 
 export class ScanDialog extends Component {
@@ -142,8 +147,8 @@ export class ScanDialog extends Component {
     async send(file) {
         this.state.error = "";
         try {
-            const photo = await prepare(file);
-            this.setPreview(file);
+            const { photo, preview } = await prepare(file);
+            this.setPreview(preview);
             this.state.step = "reading";
             this.state.ahead = 0;
             this.scanId = await this.orm.call("purchase.scan", "send_photos", [[photo]], {

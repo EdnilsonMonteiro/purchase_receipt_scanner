@@ -25,7 +25,7 @@
         }
     }
 
-    @include media-breakpoint-down(lg) {
+    @include media-breakpoint-down(xl) {
         height: 40vh;
         margin-bottom: 1rem;
     }

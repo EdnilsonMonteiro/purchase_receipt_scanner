@@ -21,11 +21,12 @@
             </t>
             <t t-elif="state.admin">
                 <div t-if="state.error" class="alert alert-danger py-2 text-break" t-esc="state.error"/>
-                <p class="mb-2">O leitor ainda não está neste servidor. São cerca de 140 MB de download e 360 MB em disco, uma única vez.</p>
+                <p t-if="state.outdated" class="mb-2">Esta versão do módulo precisa de um leitor mais novo. Baixe de novo para continuar lendo notas.</p>
+                <p t-else="" class="mb-2">O leitor ainda não está neste servidor. São cerca de 160 MB de download e 420 MB em disco, uma única vez.</p>
                 <button type="button" class="btn btn-primary" t-on-click="download"><i class="fa fa-download me-1"/>Baixar no servidor</button>
             </t>
             <t t-else="">
-                <p class="mb-0">O leitor de notas ainda não foi baixado no servidor. Peça ao administrador do sistema para abrir <b>Compras &gt; Configuração &gt; Definições &gt; Ler nota por foto</b> e baixar. Você não precisa instalar nada no seu aparelho.</p>
+                <p class="mb-0">O leitor de notas ainda não foi baixado ou precisa ser atualizado no servidor. Peça ao administrador do sistema para abrir <b>Compras &gt; Configuração &gt; Definições &gt; Ler nota por foto</b> e baixar. Você não precisa instalar nada no seu aparelho.</p>
             </t>
         </div>
     </t>
@@ -36,7 +37,7 @@
 
     <t t-name="purchase_receipt_scanner.ScanDialog">
         <Dialog title="title" size="'md'" footer="state.step !== 'start' and state.step !== 'reading' and state.step !== 'reader'">
-            <input type="file" accept="image/*" class="d-none" t-ref="file" t-on-change="onFile"/>
+            <input type="file" accept="image/*,.heic,.heif,.pdf,application/pdf" class="d-none" t-ref="file" t-on-change="onFile"/>
             <input type="file" accept="image/*" capture="environment" class="d-none" t-ref="camera" t-on-change="onFile"/>
 
             <ReaderStatus t-if="state.step === 'reader'" onReady="() => this.checkReader()"/>
@@ -47,7 +48,7 @@
                 <p t-else="">Fotografe a nota inteira, de frente, com o papel esticado e boa luz.</p>
                 <div class="d-grid gap-2">
                     <button t-if="mobile or webcam" type="button" class="btn btn-primary btn-lg" t-on-click="takePhoto"><i class="fa fa-camera me-2"/>Tirar foto</button>
-                    <button type="button" class="btn btn-lg" t-att-class="mobile or webcam ? 'btn-secondary' : 'btn-primary'" t-on-click="() => this.fileInput.el.click()"><i class="fa fa-folder-open me-2"/>Escolher foto salva</button>
+                    <button type="button" class="btn btn-lg" t-att-class="mobile or webcam ? 'btn-secondary' : 'btn-primary'" t-on-click="() => this.fileInput.el.click()"><i class="fa fa-folder-open me-2"/>Escolher foto ou PDF</button>
                 </div>
                 <p t-if="!mobile and !webcam" class="text-muted small mt-3 mb-0">A câmera deste computador só abre em endereço https ou no próprio servidor. No celular, o botão de tirar foto aparece normalmente.</p>
             </div>

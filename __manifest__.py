@@ -2,7 +2,7 @@
     "name": "Compras: ler nota por foto",
     "summary": "Fotografe a nota do fornecedor e receba o pedido de compra preenchido com produtos, quantidades e preços",
     "description": "Fotografe a nota do fornecedor e receba o pedido de compra preenchido. A leitura roda no próprio servidor; o leitor é baixado uma vez pelo administrador, em Compras > Configuração > Definições.",
-    "version": "18.0.1.0.0",
+    "version": "18.0.1.1.0",
     "category": "Inventory/Purchase",
     "author": "Ednilson Monteiro",
     "website": "https://github.com/EdnilsonMonteiro/purchase_receipt_scanner",

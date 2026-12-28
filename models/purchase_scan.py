@@ -1,6 +1,7 @@
 import base64
 import difflib
 import hashlib
+import os
 import re
 from datetime import timedelta
 
@@ -11,7 +12,7 @@ from odoo.tools.mimetypes import guess_mimetype
 
 from .. import reader
 
-IMAGES = ("image/jpeg", "image/png", "image/webp", "image/bmp", "image/tiff")
+IMAGES = ("image/jpeg", "image/png", "image/webp")
 MAX_BYTES = 25 * 1024 * 1024
 HISTORY_DAYS = 730
 
@@ -125,10 +126,15 @@ class PurchaseScan(models.Model):
         for p in photos:
             raw = base64.b64decode(p["data"])
             if len(raw) > MAX_BYTES:
-                raise UserError(_("A foto passa de 25 MB. Envie uma menor."))
+                raise UserError(_("O arquivo passa de 25 MB. Envie um menor."))
+            name, data, checksum = p.get("name") or "nota.jpg", p["data"], hashlib.sha1(raw).hexdigest()
             if guess_mimetype(raw) not in IMAGES:
-                raise UserError(_("O arquivo %s não é uma foto. Envie JPG, PNG ou WEBP.", p.get("name") or ""))
-            vals.append((0, 0, {"name": p.get("name") or "nota.jpg", "image": p["data"], "checksum": hashlib.sha1(raw).hexdigest()}))
+                try:
+                    data = base64.b64encode(reader.convert(raw))
+                except reader.ReaderError as e:
+                    raise UserError(str(e)) from e
+                name = os.path.splitext(name)[0] + ".jpg"
+            vals.append((0, 0, {"name": name, "image": data, "checksum": checksum}))
         if not vals:
             raise UserError(_("Nenhuma foto foi enviada."))
         if scan_id:
