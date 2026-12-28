@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="scan_company" model="ir.rule">
+        <field name="name">Notas lidas: empresas permitidas</field>
+        <field name="model_id" ref="model_purchase_scan"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="scan_photo_company" model="ir.rule">
+        <field name="name">Fotos de notas: empresas permitidas</field>
+        <field name="model_id" ref="model_purchase_scan_photo"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="scan_line_company" model="ir.rule">
+        <field name="name">Itens de notas: empresas permitidas</field>
+        <field name="model_id" ref="model_purchase_scan_line"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>

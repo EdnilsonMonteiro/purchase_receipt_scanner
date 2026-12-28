@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="purchase_order_kpis_tree" model="ir.ui.view">
+        <field name="name">purchase.order.list.scan</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_kpis_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="%(action_receipt_scan)d" type="action" string="Ler nota" icon="fa-camera" display="always" class="btn-secondary text-nowrap"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="purchase_order_view_tree" model="ir.ui.view">
+        <field name="name">purchase.order.list.scan</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_view_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="%(action_receipt_scan)d" type="action" string="Ler nota" icon="fa-camera" display="always" class="btn-secondary text-nowrap"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_purchase_order_kanban" model="ir.ui.view">
+        <field name="name">purchase.order.kanban.scan</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.view_purchase_order_kanban"/>
+        <field name="arch" type="xml">
+            <xpath expr="//templates" position="before">
+                <header>
+                    <button name="%(action_receipt_scan)d" type="action" string="Ler nota" icon="fa-camera" display="always" class="btn-secondary text-nowrap"/>
+                </header>
+            </xpath>
+        </field>
+    </record>
+    <record id="purchase_order_form" model="ir.ui.view">
+        <field name="name">purchase.order.form.scan</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/field[@name='state']" position="before">
+                <widget name="receipt_scan_button" invisible="state not in ('draft', 'sent')"/>
+            </xpath>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_open_scans" type="object" class="oe_stat_button" icon="fa-camera" invisible="not scan_count">
+                    <field name="scan_count" widget="statinfo" string="Nota lida"/>
+                </button>
+            </xpath>
+        </field>
+    </record>
+</odoo>

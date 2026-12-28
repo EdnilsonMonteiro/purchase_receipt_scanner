@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form" model="ir.ui.view">
+        <field name="name">res.config.settings.form.receipt.scanner</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="purchase.res_config_settings_view_form_purchase"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@name='purchase_setting_container']" position="after">
+                <block title="Ler nota por foto" name="receipt_scanner_container" groups="base.group_system">
+                    <setting id="receipt_scanner_reader" string="Leitor de notas" help="A leitura roda neste servidor, sem internet e sem enviar a nota para ninguém. O download é feito uma vez, só no servidor: quem usa o Odoo de outro computador ou do celular não baixa nada.">
+                        <widget name="receipt_reader_status"/>
+                    </setting>
+                    <setting id="receipt_scanner_threads" help="Zero escolhe sozinho. Em um servidor pequeno, use 2 para não deixar o resto do Odoo lento durante a leitura.">
+                        <field name="receipt_scanner_threads"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>

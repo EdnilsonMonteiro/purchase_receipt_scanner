@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+scan_user,purchase.scan user,model_purchase_scan,purchase.group_purchase_user,1,1,1,1
+scan_photo_user,purchase.scan.photo user,model_purchase_scan_photo,purchase.group_purchase_user,1,1,1,1
+scan_line_user,purchase.scan.line user,model_purchase_scan_line,purchase.group_purchase_user,1,1,1,1

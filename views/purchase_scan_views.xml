@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_receipt_scan" model="ir.actions.client">
+        <field name="name">Ler nota</field>
+        <field name="tag">purchase_receipt_scanner.scan</field>
+    </record>
+
+    <record id="purchase_scan_form" model="ir.ui.view">
+        <field name="name">purchase.scan.form</field>
+        <field name="model">purchase.scan</field>
+        <field name="arch" type="xml">
+            <form string="Nota de compra" class="o_receipt_scan" create="false">
+                <header>
+                    <button name="action_create_order" type="object" class="btn-primary" string="Criar pedido de compra" invisible="state != 'review' or order_id" data-hotkey="q"/>
+                    <button name="action_create_order" type="object" class="btn-primary" string="Lançar no pedido" invisible="state != 'review' or not order_id" data-hotkey="q"/>
+                    <button name="action_open_order" type="object" class="btn-primary" string="Abrir o pedido" invisible="state != 'done' or not order_id"/>
+                    <button name="action_add_photo" type="object" string="Enviar outra foto" icon="fa-camera" invisible="state not in ('review', 'error')"/>
+                    <button name="action_rematch" type="object" string="Refazer com este fornecedor" icon="fa-refresh" invisible="state != 'review' or not partner_id or partner_id == partner_read_id"/>
+                    <button name="action_retry" type="object" string="Ler de novo" invisible="state != 'error'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="queued,review,done"/>
+                </header>
+                <div class="alert alert-danger mb-0" role="alert" invisible="state != 'error'"><field name="error" nolabel="1"/></div>
+                <div class="alert alert-info mb-0" role="alert" invisible="state not in ('queued', 'reading')">A nota está sendo lida no servidor. Recarregue a página em alguns segundos.</div>
+                <div class="alert alert-danger mb-0" role="alert" invisible="not duplicate_id or state == 'done'">Esta nota parece já ter sido lançada: <field name="duplicate_id" class="oe_inline"/></div>
+                <div class="alert alert-warning mb-0" role="alert" invisible="state != 'review' or matches or not photo_warning"><field name="photo_warning" nolabel="1" class="oe_inline"/> Você pode enviar outra foto, que será somada a esta, ou corrigir os itens abaixo.</div>
+                <sheet>
+                    <div class="row">
+                        <div class="col-lg-4 o_receipt_photo_col">
+                            <field name="photo_ids" widget="receipt_photos" nolabel="1"/>
+                        </div>
+                        <div class="col-lg-8">
+                            <group>
+                                <group>
+                                    <field name="partner_id" context="{'res_partner_search_mode': 'supplier', 'default_supplier_rank': 1, 'default_vat': cnpj}" readonly="state == 'done'"/>
+                                    <field name="partner_suggestions" widget="receipt_suggestions" options="{'target': 'partner_id'}" string="Seria" invisible="partner_id or not partner_suggestions"/>
+                                    <field name="partner_reason" invisible="not partner_reason or partner_id != partner_read_id"/>
+                                    <field name="note_number" readonly="state == 'done'"/>
+                                    <field name="cnpj" invisible="not cnpj or partner_id"/>
+                                </group>
+                                <group>
+                                    <field name="amount_note" readonly="state == 'done'"/>
+                                    <field name="amount_lines"/>
+                                    <field name="difference" invisible="matches or not amount_note" decoration-danger="1"/>
+                                    <field name="amount_extra" invisible="not amount_extra"/>
+                                    <field name="spread_extra" invisible="not amount_extra" readonly="state == 'done'"/>
+                                    <field name="currency_id" invisible="1"/>
+                                    <field name="company_id" invisible="1"/>
+                                    <field name="partner_read_id" invisible="1"/>
+                                    <field name="order_id" invisible="1"/>
+                                </group>
+                            </group>
+                            <div class="alert alert-success py-2" role="status" invisible="not matches or state != 'review'">
+                                <i class="fa fa-check me-1"/>A soma dos itens bate com o total da nota.
+                            </div>
+                            <div class="alert alert-warning py-2" role="status" invisible="matches or state != 'review'">
+                                <i class="fa fa-exclamation-triangle me-1"/>A soma dos itens não bate com o total da nota. Compare os itens com a foto.
+                            </div>
+                            <field name="line_ids" readonly="state == 'done'" class="o_receipt_lines">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="text" string="Na nota" class="text-muted small"/>
+                                    <field name="product_id" widget="receipt_product" context="{'default_name': text, 'default_purchase_ok': True, 'default_standard_price': price_unit}"/>
+                                    <field name="qty" string="Qtd" width="75px"/>
+                                    <field name="uom_id" groups="uom.group_uom" options="{'no_create': True, 'no_open': True}" width="100px"/>
+                                    <field name="price_unit" width="85px"/>
+                                    <field name="price_total" sum="Total" width="110px"/>
+                                    <field name="suggestions" column_invisible="1"/>
+                                    <field name="warning" column_invisible="1"/>
+                                    <field name="product_guess" column_invisible="1"/>
+                                    <field name="scan_state" column_invisible="1"/>
+                                    <field name="doubt" column_invisible="1"/>
+                                    <field name="currency_id" column_invisible="1"/>
+                                    <field name="company_id" column_invisible="1"/>
+                                    <field name="uom_category_id" column_invisible="1"/>
+                                </list>
+                                <kanban class="o_kanban_mobile">
+                                    <field name="currency_id"/>
+                                    <templates>
+                                        <t t-name="card">
+                                            <div class="d-flex justify-content-between">
+                                                <span class="text-muted small"><field name="text"/></span>
+                                                <field name="price_total" class="fw-bold ms-2"/>
+                                            </div>
+                                            <field name="product_id" class="fw-bold"/>
+                                            <span><field name="qty"/> x <field name="price_unit"/></span>
+                                            <span class="text-warning-emphasis small"><field name="warning"/></span>
+                                        </t>
+                                    </templates>
+                                </kanban>
+                                <form string="Item da nota">
+                                    <group>
+                                        <field name="text"/>
+                                        <field name="product_id" widget="receipt_product" context="{'default_name': text, 'default_purchase_ok': True, 'default_standard_price': price_unit}"/>
+                                        <field name="suggestions" invisible="1"/>
+                                        <field name="product_guess" invisible="1"/>
+                                        <field name="scan_state" invisible="1"/>
+                                        <field name="qty"/>
+                                        <field name="uom_category_id" invisible="1"/>
+                                        <field name="company_id" invisible="1"/>
+                                        <field name="currency_id" invisible="1"/>
+                                        <field name="uom_id" groups="uom.group_uom" options="{'no_create': True}"/>
+                                        <field name="price_unit"/>
+                                        <field name="price_total"/>
+                                        <field name="warning" invisible="1"/>
+                                    </group>
+                                </form>
+                            </field>
+                            <button name="action_create_order" type="object" class="btn-primary btn-lg w-100 mt-3 d-md-none" string="Criar pedido de compra" invisible="state != 'review' or order_id"/>
+                            <button name="action_create_order" type="object" class="btn-primary btn-lg w-100 mt-3 d-md-none" string="Lançar no pedido" invisible="state != 'review' or not order_id"/>
+                        </div>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="purchase_scan_list" model="ir.ui.view">
+        <field name="name">purchase.scan.list</field>
+        <field name="model">purchase.scan</field>
+        <field name="arch" type="xml">
+            <list string="Notas lidas" create="false">
+                <header>
+                    <button name="%(action_receipt_scan)d" type="action" string="Ler nota" icon="fa-camera" display="always" class="btn-primary"/>
+                </header>
+                <field name="create_date" string="Enviada em"/>
+                <field name="partner_id"/>
+                <field name="note_number" optional="show"/>
+                <field name="user_id" widget="many2one_avatar_user" optional="show"/>
+                <field name="order_id"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="amount_lines" sum="Total"/>
+                <field name="matches" optional="show"/>
+                <field name="seconds" optional="hide"/>
+                <field name="state" widget="badge" decoration-success="state == 'done'" decoration-warning="state == 'review'" decoration-info="state in ('queued', 'reading')" decoration-danger="state == 'error'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="purchase_scan_search" model="ir.ui.view">
+        <field name="name">purchase.scan.search</field>
+        <field name="model">purchase.scan</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="partner_id"/>
+                <field name="note_number"/>
+                <field name="line_ids" string="Produto" filter_domain="['|', ('line_ids.text', 'ilike', self), ('line_ids.product_id', 'ilike', self)]"/>
+                <filter name="pending" string="A revisar" domain="[('state', 'in', ('queued', 'reading', 'review', 'error'))]"/>
+                <filter name="done" string="Lançadas" domain="[('state', '=', 'done')]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_scans" model="ir.actions.act_window">
+        <field name="name">Notas lidas</field>
+        <field name="res_model">purchase.scan</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Nenhuma nota lida ainda</p>
+            <p>Use o botão "Ler nota" para fotografar a nota do fornecedor.</p>
+        </field>
+    </record>
+    <menuitem id="menu_scans" action="action_scans" parent="purchase.menu_procurement_management" sequence="7"/>
+</odoo>

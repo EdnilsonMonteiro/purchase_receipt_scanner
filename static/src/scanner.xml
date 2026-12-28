@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="purchase_receipt_scanner.ReaderStatusWidget">
+        <ReaderStatus removable="true"/>
+    </t>
+
+    <t t-name="purchase_receipt_scanner.ReaderStatus">
+        <div class="o_receipt_reader">
+            <t t-if="state.state === 'ready'">
+                <div class="d-flex align-items-center gap-3">
+                    <span class="text-success"><i class="fa fa-check-circle me-1"/>Pronto para usar neste servidor</span>
+                    <button t-if="props.removable and state.admin" type="button" class="btn btn-link text-danger p-0" t-on-click="remove">Remover do servidor</button>
+                </div>
+            </t>
+            <t t-elif="state.state === 'downloading'">
+                <div class="mb-1"><t t-esc="state.step or 'Preparando'"/>…</div>
+                <div class="progress" role="progressbar" t-att-aria-valuenow="state.percent" aria-valuemin="0" aria-valuemax="100">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated" t-attf-style="width: {{state.percent}}%"/>
+                </div>
+                <div class="text-muted small mt-1">Pode sair desta tela: o download continua no servidor.</div>
+            </t>
+            <t t-elif="state.admin">
+                <div t-if="state.error" class="alert alert-danger py-2 text-break" t-esc="state.error"/>
+                <p class="mb-2">O leitor ainda não está neste servidor. São cerca de 140 MB de download e 360 MB em disco, uma única vez.</p>
+                <button type="button" class="btn btn-primary" t-on-click="download"><i class="fa fa-download me-1"/>Baixar no servidor</button>
+            </t>
+            <t t-else="">
+                <p class="mb-0">O leitor de notas ainda não foi baixado no servidor. Peça ao administrador do sistema para abrir <b>Compras &gt; Configuração &gt; Definições &gt; Ler nota por foto</b> e baixar. Você não precisa instalar nada no seu aparelho.</p>
+            </t>
+        </div>
+    </t>
+
+    <t t-name="purchase_receipt_scanner.ScanButton">
+        <button type="button" class="btn btn-secondary" t-on-click="onClick"><i class="fa fa-camera me-1"/>Ler nota</button>
+    </t>
+
+    <t t-name="purchase_receipt_scanner.ScanDialog">
+        <Dialog title="title" size="'md'" footer="state.step !== 'start' and state.step !== 'reading' and state.step !== 'reader'">
+            <input type="file" accept="image/*" class="d-none" t-ref="file" t-on-change="onFile"/>
+            <input type="file" accept="image/*" capture="environment" class="d-none" t-ref="camera" t-on-change="onFile"/>
+
+            <ReaderStatus t-if="state.step === 'reader'" onReady="() => this.checkReader()"/>
+
+            <div t-elif="state.step === 'start'" t-on-dragover.prevent="() => {}" t-on-drop.prevent="onDrop">
+                <div t-if="state.error" class="alert alert-danger" role="alert" t-esc="state.error"/>
+                <p t-if="state.retake">A foto anterior continua valendo: vou juntar as duas para acertar mais.</p>
+                <p t-else="">Fotografe a nota inteira, de frente, com o papel esticado e boa luz.</p>
+                <div class="d-grid gap-2">
+                    <button t-if="mobile or webcam" type="button" class="btn btn-primary btn-lg" t-on-click="takePhoto"><i class="fa fa-camera me-2"/>Tirar foto</button>
+                    <button type="button" class="btn btn-lg" t-att-class="mobile or webcam ? 'btn-secondary' : 'btn-primary'" t-on-click="() => this.fileInput.el.click()"><i class="fa fa-folder-open me-2"/>Escolher foto salva</button>
+                </div>
+                <p t-if="!mobile and !webcam" class="text-muted small mt-3 mb-0">A câmera deste computador só abre em endereço https ou no próprio servidor. No celular, o botão de tirar foto aparece normalmente.</p>
+            </div>
+
+            <video t-elif="state.step === 'camera'" t-ref="video" class="w-100 bg-dark" autoplay="1" playsinline="1" muted="1"/>
+
+            <div t-elif="state.step === 'reading'" class="text-center" role="status">
+                <img t-if="state.preview" t-att-src="state.preview" class="o_receipt_preview mb-3" alt="Foto enviada"/>
+                <div><i class="fa fa-circle-o-notch fa-spin me-2"/>
+                    <t t-if="state.ahead">Na fila: <t t-esc="state.ahead"/> antes desta</t>
+                    <t t-else="">Lendo a nota…</t>
+                </div>
+                <div class="text-muted small mt-1">Leva de 5 a 40 segundos. Se fechar esta janela, a nota fica em Pedidos &gt; Notas lidas.</div>
+            </div>
+
+            <div t-elif="state.step === 'bad'">
+                <div class="d-flex gap-3 align-items-start">
+                    <img t-if="state.preview" t-att-src="state.preview" class="o_receipt_preview_small" alt="Foto enviada"/>
+                    <div>
+                        <div class="alert alert-warning" role="alert" t-esc="state.warning"/>
+                        <p t-if="state.items" class="mb-0">Consegui ler <t t-esc="state.items"/> <t t-esc="state.items === 1 ? 'item' : 'itens'"/>, mas a conta não fecha com o total. Se tirar outra foto, uso as duas juntas.</p>
+                        <p t-else="" class="mb-0">Não consegui ler os itens. Se tirar outra foto, uso as duas juntas.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div t-elif="state.step === 'failed'" class="alert alert-danger mb-0" role="alert" t-esc="state.error"/>
+
+            <t t-set-slot="footer">
+                <t t-if="state.step === 'camera'">
+                    <button type="button" class="btn btn-primary" t-on-click="shoot"><i class="fa fa-camera me-1"/>Fotografar</button>
+                    <button type="button" class="btn btn-secondary" t-on-click="cancelCamera">Voltar</button>
+                </t>
+                <t t-if="state.step === 'bad'">
+                    <button type="button" class="btn btn-primary" t-on-click="retake"><i class="fa fa-camera me-1"/>Tirar outra foto</button>
+                    <button type="button" class="btn btn-secondary" t-on-click="review">Editar manualmente</button>
+                </t>
+                <t t-if="state.step === 'failed'">
+                    <button type="button" class="btn btn-primary" t-on-click="retake">Tentar com outra foto</button>
+                    <button type="button" class="btn btn-secondary" t-on-click="() => this.props.close()">Fechar</button>
+                </t>
+            </t>
+        </Dialog>
+    </t>
+
+    <t t-name="purchase_receipt_scanner.ReceiptPhotos">
+        <div t-if="photos.length" class="o_receipt_photos">
+            <div class="d-flex align-items-center gap-1 mb-1">
+                <t t-if="photos.length > 1">
+                    <button t-foreach="photos" t-as="photo" t-key="photo" type="button" class="btn btn-sm" t-att-class="photo_index === index ? 'btn-primary' : 'btn-secondary'" t-on-click="() => this.select(photo_index)">Foto <t t-esc="photo_index + 1"/></button>
+                </t>
+                <span class="flex-grow-1"/>
+                <button type="button" class="btn btn-sm btn-secondary" title="Diminuir" aria-label="Diminuir" t-on-click="() => this.zoom(1 / 1.4)"><i class="fa fa-search-minus"/></button>
+                <button type="button" class="btn btn-sm btn-secondary" title="Aumentar" aria-label="Aumentar" t-on-click="() => this.zoom(1.4)"><i class="fa fa-search-plus"/></button>
+                <button type="button" class="btn btn-sm btn-secondary" title="Girar" aria-label="Girar" t-on-click="rotate"><i class="fa fa-repeat"/></button>
+            </div>
+            <div class="o_receipt_photo_box" t-ref="box" t-on-pointerdown="onPointerDown">
+                <img t-att-src="url" alt="Foto da nota" draggable="false" t-attf-style="width: {{state.zoom * 100}}%; transform: rotate({{state.turn}}deg)" t-att-class="{ o_zoomed: state.zoom > 1 }" t-on-click="onClick"/>
+            </div>
+        </div>
+    </t>
+
+    <t t-name="purchase_receipt_scanner.ReceiptProduct">
+        <Many2OneField t-props="props"/>
+        <div t-if="props.record.data.warning" class="o_receipt_warning small" t-att-class="props.record.data[props.name] ? 'text-warning-emphasis' : 'text-danger'" t-esc="props.record.data.warning"/>
+        <div t-if="options.length" class="d-flex flex-wrap gap-1 mt-1">
+            <button t-foreach="options" t-as="option" t-key="option.id" type="button" class="btn btn-sm btn-outline-secondary o_receipt_suggestion" t-att-title="option.name" t-on-click.stop="() => this.pick(option)"><t t-esc="option.name"/></button>
+        </div>
+    </t>
+
+    <t t-name="purchase_receipt_scanner.ReceiptSuggestions">
+        <div class="d-flex flex-wrap gap-1">
+            <button t-foreach="options" t-as="option" t-key="option.id" type="button" class="btn btn-sm btn-outline-secondary o_receipt_suggestion" t-att-title="option.name" t-on-click.stop="() => this.pick(option)"><t t-esc="option.name"/></button>
+        </div>
+    </t>
+
+    <t t-name="purchase_receipt_scanner.PurchaseDashboard" t-inherit="purchase.PurchaseDashboard" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_purchase_dashboard')]" position="before">
+            <div t-if="env.isSmall" class="p-3 pb-0">
+                <button type="button" class="btn btn-primary btn-lg w-100" t-on-click="() => this.action.doAction('purchase_receipt_scanner.action_receipt_scan')"><i class="fa fa-camera me-2"/>Ler nota</button>
+            </div>
+        </xpath>
+    </t>
+</templates>

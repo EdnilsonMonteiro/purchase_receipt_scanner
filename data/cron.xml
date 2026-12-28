@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="cron_read" model="ir.cron">
+        <field name="name">Compras: ler notas da fila</field>
+        <field name="model_id" ref="model_purchase_scan"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_read()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">hours</field>
+        <field name="priority">1</field>
+    </record>
+</odoo>
