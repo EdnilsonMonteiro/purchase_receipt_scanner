@@ -428,6 +428,8 @@ class PurchaseScanLine(models.Model):
                     w.append(_("Preço bem diferente da última compra (%s): confira a medida", l.currency_id.format(before)))
                 elif abs(change) > 0.2:
                     w.append(_("Preço %(sign)s%(pct)d%% em relação à última compra", sign="+" if change > 0 else "-", pct=round(abs(change) * 100)))
+            elif l.product_id and l.price_unit and not last:
+                w.append(_("Primeira compra deste produto: confira a medida"))
             l.warning = ". ".join(w)
 
     @api.onchange("product_id")

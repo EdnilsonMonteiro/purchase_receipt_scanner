@@ -150,9 +150,10 @@ class TestScan(ScanCase):
         self.assertEqual(self.scan(result([item("GELO", 1, 7.9, self.ice)])).duplicate_id, first)
 
     def test_price_warning(self):
-        scan = self.scan(result([item("GELO", 1, 10.5, self.ice), item("CERV", 1, 3.2, self.beer)], partner_id=self.vendor.id))
+        scan = self.scan(result([item("GELO", 1, 10.5, self.ice), item("CERV", 1, 3.2, self.beer), item("AGUA", 1, 13.5, self.water)], partner_id=self.vendor.id))
         self.assertIn("+33%", scan.line_ids[0].warning)
         self.assertIn("confira a medida", scan.line_ids[1].warning)
+        self.assertIn("Primeira compra", scan.line_ids[2].warning)
 
     def test_reader_failure_does_not_block_queue(self):
         scan = self.Scan.browse(self.Scan.send_photos([photo("nota_exemplo.jpg")]))
