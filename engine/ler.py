@@ -19,6 +19,15 @@ def _limites():
     except (ImportError, ValueError, OSError): pass
 
 
+def _faltam(analises):
+    """Nota de várias folhas em que alguma não foi fotografada."""
+    F = [tuple(f) for a in analises for f in a.get("folhas") or ()]
+    if not F: return None
+    n = max(set(f[1] for f in F), key=lambda n: sum(f[1] == n for f in F)); tem = {f[0] for f in F if f[1] == n}; falta = [str(i) for i in range(1, n + 1) if i not in tem]
+    if not falta: return None
+    return "Esta nota tem %d folhas e falta a foto da folha %s." % (n, falta[0]) if len(falta) == 1 else "Esta nota tem %d folhas e faltam as fotos das folhas %s." % (n, ", ".join(falta))
+
+
 def ler(q):
     import nota, fornecedor
     from produtos import Casador
@@ -27,6 +36,8 @@ def ler(q):
         for a in l["analises"]: a["tot"] = {float(k): v for k, v in a["tot"].items()}
 
     def montar(prelim=None):
+        for n, l in enumerate(L):
+            for a in l["analises"]: a["foto"] = n
         A = [a for l in L for a in l["analises"]]
         if not A: return dict(itens=[], soma=0, total_nota=None, totais={}, estado="REVISAR"), [], []
         r = nota.ler_nota(A); cnpjs = list(dict.fromkeys(c for l in L for c in l["cnpjs"])); pid = q.get("partner_id"); F = []
@@ -58,10 +69,12 @@ def ler(q):
         i["seguro"] = bool(c) and c[0][0] >= .8 and c[0][1] >= 1.02; i["provavel"] = bool(c) and c[0][0] >= .5 and c[0][1] >= .75; i["duvida"] = i["custo"] >= .6
     # imposto por fora: a nota cobra mais do que a soma dos itens
     maior = max((t for t, n in r.get("totais", {}).items() if n >= 1 and r["soma"] < t < 1.6 * r["soma"]), default=None)
-    r["total_pago"] = maior if r["estado"] == "CONFERE" and maior and maior - r["soma"] > .05 else None
+    r["total_pago"] = maior if r["estado"] == "CONFERE" and not r.get("com_imposto") and maior and maior - r["soma"] > .05 else None
     from qualidade import pedir_outra
     r["foto_ruim"] = None
     if r["estado"] != "CONFERE" and L: r["foto_ruim"] = pedir_outra(L[-1]["qualidade"]) if L[-1].get("legivel", True) else "O arquivo não é uma imagem que eu consiga abrir."
+    falta = _faltam([a for l in L for a in l["analises"]])
+    if falta and r["estado"] != "CONFERE": r["foto_ruim"] = falta
     r["leituras"] = L; r.pop("totais", None)
     return r
 

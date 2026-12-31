@@ -14,6 +14,7 @@ from .. import reader
 
 IMAGES = ("image/jpeg", "image/png", "image/webp")
 MAX_BYTES = 25 * 1024 * 1024
+MAX_PHOTOS = 6
 HISTORY_DAYS = 730
 
 
@@ -122,6 +123,8 @@ class PurchaseScan(models.Model):
     def send_photos(self, photos, scan_id=False, order_id=False):
         """Guarda as fotos e põe a nota na fila. Com scan_id, as fotos se somam às que a nota já tem."""
         self.check_access("create")
+        if len(photos) > MAX_PHOTOS:
+            raise UserError(_("Envie até %s fotos por vez.", MAX_PHOTOS))
         vals = []
         for p in photos:
             raw = base64.b64decode(p["data"])

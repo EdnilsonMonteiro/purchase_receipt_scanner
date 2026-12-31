@@ -22,7 +22,7 @@
                 <div class="alert alert-danger mb-0" role="alert" invisible="state != 'error'"><field name="error" nolabel="1"/></div>
                 <div class="alert alert-info mb-0" role="alert" invisible="state not in ('queued', 'reading')">A nota está sendo lida no servidor. Recarregue a página em alguns segundos.</div>
                 <div class="alert alert-danger mb-0" role="alert" invisible="not duplicate_id or state == 'done'">Esta nota parece já ter sido lançada: <field name="duplicate_id" class="oe_inline"/></div>
-                <div class="alert alert-warning mb-0" role="alert" invisible="state != 'review' or matches or not photo_warning"><field name="photo_warning" nolabel="1" class="oe_inline"/> Você pode enviar outra foto, que será somada a esta, ou corrigir os itens abaixo.</div>
+                <div class="alert alert-warning mb-0" role="alert" invisible="state != 'review' or matches or not photo_warning"><field name="photo_warning" nolabel="1" class="oe_inline"/> Você pode enviar mais fotos, que serão somadas a esta, ou corrigir os itens abaixo.</div>
                 <sheet>
                     <div class="row">
                         <div class="col-xl-4 o_receipt_photo_col">

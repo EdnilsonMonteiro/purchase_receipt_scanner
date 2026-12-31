@@ -8,6 +8,7 @@ import { ReaderStatus } from "./reader_status";
 
 const MAX_SIDE = 4000;
 const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_PHOTOS = 6;
 
 function toBase64(blob) {
     return new Promise((resolve, reject) => {
@@ -75,7 +76,7 @@ export class ScanDialog extends Component {
     }
 
     get title() {
-        return this.state.retake ? "Outra foto da mesma nota" : "Ler nota";
+        return this.state.retake ? "Mais fotos da mesma nota" : "Ler nota";
     }
 
     async checkReader() {
@@ -126,32 +127,41 @@ export class ScanDialog extends Component {
         canvas.getContext("2d").drawImage(video, 0, 0);
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.95));
         this.stopCamera();
-        await this.send(new File([blob], "nota.jpg", { type: "image/jpeg" }));
+        await this.send([new File([blob], "nota.jpg", { type: "image/jpeg" })]);
     }
 
     async onFile(ev) {
-        const [file] = ev.target.files;
+        const files = [...ev.target.files];
         ev.target.value = "";
-        if (file) {
-            await this.send(file);
+        if (files.length) {
+            await this.send(files);
         }
     }
 
     onDrop(ev) {
-        const [file] = ev.dataTransfer.files;
-        if (file && this.state.step === "start") {
-            this.send(file);
+        const files = [...ev.dataTransfer.files];
+        if (files.length && this.state.step === "start") {
+            this.send(files);
         }
     }
 
-    async send(file) {
+    async send(files) {
         this.state.error = "";
         try {
-            const { photo, preview } = await prepare(file);
-            this.setPreview(preview);
+            if (files.length > MAX_PHOTOS) {
+                throw new Error(`Envie até ${MAX_PHOTOS} fotos por vez.`);
+            }
+            const photos = [];
+            for (const file of files) {
+                const { photo, preview } = await prepare(file);
+                photos.push(photo);
+                if (photos.length === 1) {
+                    this.setPreview(preview);
+                }
+            }
             this.state.step = "reading";
             this.state.ahead = 0;
-            this.scanId = await this.orm.call("purchase.scan", "send_photos", [[photo]], {
+            this.scanId = await this.orm.call("purchase.scan", "send_photos", [photos], {
                 scan_id: this.scanId || false,
                 order_id: this.props.order_id || false,
             });

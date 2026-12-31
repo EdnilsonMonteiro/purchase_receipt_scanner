@@ -13,6 +13,9 @@ Fotografe a nota do fornecedor e receba o **pedido de compra** já preenchido co
 - Botão **Ler nota** na lista de Compras e dentro do pedido. No celular, abre a câmera; no computador, a webcam ou um arquivo salvo.
 - Aceita JPG, PNG, WEBP, **HEIC/HEIF (iPhone)**, AVIF, TIFF, BMP, GIF e **PDF** (até 4 páginas), com até 25 MB.
 - Lê os itens e **confere a conta**: quantidade × preço de cada linha e a soma contra o total impresso. Quando fecha, você vê a confirmação; quando não, o aviso.
+- Entende notas **simples e complexas**: um item por linha ou espalhado em várias, colunas de imposto no meio, papel curvado, nota separada em partes com totais parciais e segunda via no mesmo papel.
+- Quando a nota traz o **preço unitário já com imposto** de cada item, usa esse preço, e a soma bate com o valor cobrado.
+- **Várias folhas ou nota comprida:** envie até 6 fotos de uma vez. Pela marcação "Folha 1/2", ele junta os itens na ordem e avisa se faltou alguma.
 - **Reconhece o fornecedor** pelo CNPJ (inclusive o da chave de acesso), pelo nome no cabeçalho, por notas já lançadas e pelo que você costuma comprar de cada um.
 - **Adivinha o que saiu mal escrito** com o cadastro e as últimas compras: `BRHMA` vira Brahma, e um preço lido pela metade é comparado com o preço habitual.
 - Usa a **medida da última compra** (dúzia, fardo, caixa) cujo preço mais se parece com o da nota, e avisa quando o preço mudou muito.
@@ -89,7 +92,7 @@ Se as tarefas automáticas estiverem desligadas (`max_cron_threads = 0`), a leit
 Medido em 32 fotos reais de notas de fornecedores de bebidas, conferidas à mão (as fotos não são públicas):
 
 - Fotos normais: **93%** dos itens com quantidade, preço e total certos.
-- Fotos difíceis (amassadas, cortadas, desfocadas): **menos de 10%**. Tire outra foto ou digite.
+- Fotos difíceis (amassadas, cortadas, desfocadas): **cerca de 10%**. Tire outra foto ou digite.
 - Quando a tela diz que a soma bate, estava tudo certo em 14 de 14 notas.
 - Produto certo na primeira sugestão: 87% a 90%.
 

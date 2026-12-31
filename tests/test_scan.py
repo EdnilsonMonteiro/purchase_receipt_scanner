@@ -90,6 +90,12 @@ class TestScan(ScanCase):
             self.Scan.send_photos([photo("nota_exemplo.jpg")])
             self.assertEqual(convert.call_count, 1, "JPG não passa pela conversão")
 
+    def test_several_photos_at_once(self):
+        scan = self.Scan.browse(self.Scan.send_photos([photo("nota_folha1.jpg"), photo("nota_folha2.jpg")]))
+        self.assertEqual(scan.photo_ids.mapped("name"), ["nota_folha1.jpg", "nota_folha2.jpg"])
+        with self.assertRaises(UserError):
+            self.Scan.send_photos([photo("nota_borrada.jpg")] * 7)
+
     def test_rejects_other_files(self):
         with patch.object(reader, "convert", side_effect=reader.ReaderError("não abre")), self.assertRaises(UserError):
             self.Scan.send_photos([{"name": "x.docx", "data": base64.b64encode(b"PK nada").decode()}])
@@ -199,6 +205,22 @@ class TestReader(ScanCase):
         self.assertTrue(scan.matches)
         self.assertEqual(scan.partner_id.name, self.vendor.name)
         self.assertEqual(scan.line_ids[0].product_id.name, self.beer.name, "BRHMA deve virar Brahma")
+
+    def test_note_in_two_parts(self):
+        scan = self.read("nota_duas_partes.jpg")
+        self.assertEqual(scan.line_ids.mapped(lambda l: (l.qty, l.price_unit)), [(2, 81.4), (6, 8.19), (6, 8.19), (12, 3.25), (5, 28.14), (1, 92.28), (3, 52.56)])
+        self.assertEqual((scan.matches, scan.amount_note), (True, 690.74))
+
+    def test_two_sheets_with_tax_per_item(self):
+        """Várias linhas por item, valores repetidos em outras colunas e o preço com imposto numa linha à parte."""
+        scan = self.read("nota_folha1.jpg")
+        self.assertFalse(scan.matches)
+        self.assertIn("falta a foto da folha 2", scan.photo_warning)
+        self.read("nota_folha2.jpg", scan.id)
+        self.assertEqual(scan.line_ids.mapped(lambda l: (l.qty, l.price_unit)), [(3, 18.92), (2, 30.76), (5, 52.8), (1, 40.9), (2, 57.02), (1, 42.69), (4, 42.12)])
+        self.assertEqual((scan.matches, scan.amount_note, scan.amount_extra), (True, 748.39, 0))
+        self.assertFalse(scan.photo_warning)
+        self.assertIn("LIMAO SERRANO", scan.line_ids[0].text)
 
     def test_heic_and_pdf(self):
         for name in ("nota_exemplo.heic", "nota_exemplo.pdf"):

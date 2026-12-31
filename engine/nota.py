@@ -11,11 +11,14 @@ import numpy as np
 from rapidfuzz import fuzz
 
 UNID = r"(?:CX|C[KX]|FD|FO|UN|UND|LND|TND|DZ|PCT?E?|PT|SC|MIL|PAC|EB|KG|LT|DSP|GCA)"
-NUM = re.compile(r"(?<![A-Za-z0-9])\d{1,3}(?:[.:]\d{3})+[.,]\d{2,}(?!\d)|\d+[.,]\s?\d+|\d+")
+NUM = re.compile(r"(?<![A-Za-z0-9])\d{1,3}(?:[.:]\d{3})+[.,]\d{2,}(?!\d)|(?<![A-Za-z0-9.,])\d{1,3}(?:,\d{3})+\.\d\d(?!\d)|\d+[.,]\s?\d+|\d+")
 FIM = re.compile(r"QT[DO]\.?\s*T[OA0]TA|VALOR TOTAL \$|C[AÁ]LCULO DO ISS|DADOS ADICIONAIS|FORMAS? DE PAGA|TOTAL PEDIDO|SUBTOTAL:|BUBTOTAL|TOTAL PARCIAL|\bPESO\b|^\W*TOTAL\b", re.I)
 INI = re.compile(r"DESCRI|PRODUTO|QTDE|QUANT|ITEM NOME|DADOS DO", re.I)
-TOTAL = re.compile(r"TOTAL DA NOTA|VALOR A PAGAR|TOTAL A PAGAR|TOTAL PAGO|A PAGAR|TOTAL PEDIDO|SER PAGO|TOTAL OR[CÇ]A|^TOTAL:?|VALOR TOTA[LI]|^\W*TOTAL", re.I)
+TOTAL = re.compile(r"TOTAL DA NOTA|VALOR A PAGAR|TOTAL A PAGAR|TOTAL PAGO|A PAGAR|VALOR DA (?:FATURA|NOTA)|TOTAL PEDIDO|SER PAGO|TOTAL OR[CÇ]A|^TOTAL:?|VALOR TOTA[LI]|^\W*TOTAL", re.I)
 LIXO = re.compile(r"PAUTA|PIS ?-|COFINS|DESCONTO|FCP|FECOP|FRCOP|RESOLU|NCM|CCLAS|IBS|CBS|ICMS|VBC", re.I)
+
+IMPOSTO = re.compile(r"\b[FPRE][A-Z]{0,2}C[OC][PF]\w?\b|ST BC|A[LI][QO]\s?:|\bVL\s?:|[PF]INAL\W*\d|PRE[CÇ]\w* UN|^\W*VL\W*$|PERCENTU|AL[IÍ]QUOTA|BASE DE C|ST\s?=", re.I)      # linhas de imposto dentro do item
+UNIT_FINAL = re.compile(r"[PF]\s?[IT]\w{2,3}\s?[;:.]{0,2}\s?(\d{1,4}[.,]\s?\d{2,4})(?!\d)", re.I)                                      # "Preço Unitário Final": já com imposto
 
 
 @dataclass
@@ -102,9 +105,12 @@ def numeros(l):
         txt = t.txt
         if re.fullmatch(r"[\dOolI€SB.,° ]+", txt) and re.search(r"\d", txt): txt = txt.translate(TROCA)
         txt = re.sub(r"(\d)[xX×](?=\s*R)", r"\1 ", txt)
+        txt = re.sub(r"([.,]\d{4})(\d{8})(?!\d)", r"\1 \2", txt)                                   # preço colado no NCM da coluna vizinha
+        txt = re.sub(r"(?<![\d.,])(\d+([.,])\d\d)(\d{2,3}\2\d\d)(?!\d)", r"\1 \3", txt)              # dois valores colados: 0,2712,00
         larg = (t.x1 - t.x0) / max(len(txt), 1)
         # "51 54" -> 51,54 quando o OCR perdeu a vírgula
         txt = re.sub(r"(?<![\d.,])(\d{1,4}) (\d\d)(?![\d.,])", r"\1,\2", txt)
+        letras = len(re.findall(r"[A-Za-zÀ-ú]", re.sub(UNID + r"\b|R\$", "", txt, flags=re.I))); imp = bool(IMPOSTO.search(txt))
         for m in NUM.finditer(txt):
             v = valor(m.group())
             if v is None: continue
@@ -114,7 +120,7 @@ def numeros(l):
             unid = bool(re.match(UNID + r"\b", dep))
             junto = bool(re.match(r"[A-Za-z]", txt[m.end():m.end() + 1])) and not unid or bool(re.search(r"[A-Za-z]$", ant))
             R.append(dict(v=v, raw=m.group(), x=t.x0 + larg * m.start(), so=so, unid=unid, junto=junto,
-                          dec=bool(re.search(r"[.,]\d{2,}$", m.group())), s=t.s, cab=m.start() == 0))
+                          dec=bool(re.search(r"[.,]\d{2,}$", m.group())), s=t.s, cab=m.start() == 0, xd=t.x0 + larg * m.end(), y=t.y, h=t.h, texto=letras, imp=imp))
     return sorted(R, key=lambda r: r["x"])
 
 
@@ -232,6 +238,120 @@ def _itens(L, txt):
     return itens
 
 
+
+
+def _colunas(N):
+    """Acha as colunas de preço e de total pela aritmética, sem depender do cabeçalho nem de tudo estar na mesma linha.
+
+    Todo par (preço, total) próximo em que o total é um múltiplo do preço é um voto; vence o par de colunas que
+    explica mais linhas do papel. Quando a nota repete a conta em outra unidade ou no imposto, vale a mais à esquerda.
+    """
+    D = [n for n in N if n["dec"] and n["v"] > 0 and not n["imp"]]; V = []
+    for t in D:
+        if not re.search(r"[.,]\d\d$", t["raw"]): continue
+        for u in D:
+            h = max(t["h"], u["h"])
+            if u is t or u["xd"] > t["x"] + .3 * h or abs(u["y"] - t["y"]) > 1.8 * h: continue
+            q = round(t["v"] / u["v"]); casas = len(u["raw"]) - max(u["raw"].rfind(","), u["raw"].rfind(".")) - 1
+            fol = .0055 + max(q, 1) * .55 * 10 ** -casas if casas > 2 else .0105 + .002 * min(q, 6)
+            exato = 1 <= q <= 2000 and abs(q * u["v"] - t["v"]) <= fol
+            viz = [n for n in N if n is not t and n is not u and not n["junto"] and n["xd"] <= t["x"] and abs(n["y"] - u["y"]) < 1.3 * h and n["v"] > 0]
+            tem = any(n["v"] == q for n in viz) if exato else False
+            if not exato:                                            # quantidade quebrada: 0,4 x 473,38
+                f = next((n for n in viz if n["dec"] and n["v"] != int(n["v"]) and n["v"] < 100 and n["x"] < u["x"] and abs(n["v"] * u["v"] - t["v"]) <= .0105), None)
+                if not f: continue
+                q, tem = f["v"], True
+            peso = min(np.log10(max(u["v"] / (2 * fol), 1)), 4) / 2 + (.5 if tem else 0)                 # quanto menos provável a coincidência, mais vale
+            V.append((u["xd"], t["xd"], u["y"], t["y"] - u["y"], h, peso * (.4 if max(u["texto"], t["texto"]) > 3 else 1), u, t, q))
+    if not V: return None
+    xu, xt, y, dy, h, p = (np.array([v[i] for v in V], float) for i in range(6)); alt = np.median(h); M = []
+    iu = np.unique([id(v[6]) for v in V], return_inverse=True)[1]; it = np.unique([id(v[7]) for v in V], return_inverse=True)[1]
+    pares = [(i, j) for i in range(len(V)) for j in range(i + 1, len(V)) if abs(y[i] - y[j]) > .6 * alt and iu[i] != iu[j] and it[i] != it[j] and abs(dy[i] - dy[j]) < .8 * alt]
+    if len(pares) > 6000: pares = pares[::len(pares) // 6000 + 1]
+    for i, j in pares or [(i, i) for i in range(len(V))]:
+        bu, bt = ((xu[j] - xu[i]) / (y[j] - y[i]), (xt[j] - xt[i]) / (y[j] - y[i])) if i != j else (0., 0.)
+        if max(abs(bu), abs(bt)) > .35: continue
+        eu, et, ed = abs(xu - xu[i] - bu * (y - y[i])), abs(xt - xt[i] - bt * (y - y[i])), abs(dy - (dy[i] + dy[j]) / 2)
+        k = np.flatnonzero((eu < .9 * alt) & (et < .9 * alt) & (ed < .6 * alt)); vu, vt, fica = set(), set(), []
+        for a in k[np.argsort(eu[k] + et[k] + ed[k])]:
+            if iu[a] not in vu and it[a] not in vt: vu.add(iu[a]); vt.add(it[a]); fica.append(a)
+        M.append((p[fica].sum(), len(fica), np.mean(xu[fica]) + np.mean(xt[fica]), fica))
+    if not M: return None
+    top = max(M, key=lambda m: m[0]); yt = y[top[3]]                   # rivais: as mesmas linhas do papel, em outras colunas
+    rival = [m for m in M if m[1] >= .8 * top[1] and np.mean([abs(yt - a).min() < .9 * alt for a in y[m[3]]]) > .7]
+    m = min(rival, key=lambda m: (round(m[2] / (2 * alt)), -m[1], -m[0])); f = m[3]
+    reta = lambda x: np.polyfit(y[f], x[f], 1) if len(f) > 2 and np.ptp(y[f]) > 3 * alt else np.array([0., np.median(x[f])]) if len(f) < 2 else np.polyfit(y[f], x[f], 1)
+    return dict(u=reta(xu), t=reta(xt), dy=float(np.median(dy[f])), h=float(alt), votos=[V[a] for a in f])
+
+
+def _itens_colunas(T, L):
+    """Itens a partir das colunas de preço e total; o nome e o que mais pertence ao item vêm das linhas de texto ao lado."""
+    N = numeros(T); C = _colunas(N)
+    if not C: return [], 0
+    h = C["h"]; certo = {id(v[6]): v for v in C["votos"]}; usados = {id(v[7]) for v in C["votos"]}; R = []
+    na = lambda n, c: abs(n["xd"] - np.polyval(C[c], n["y"])) < 1.3 * h
+    y0, y1 = min(v[2] for v in C["votos"]), max(v[2] for v in C["votos"])
+    for u in sorted((n for n in N if (n["dec"] or len(n["raw"]) > 2) and (id(n) in certo or na(n, "u"))), key=lambda n: n["y"]):
+        v = certo.get(id(u)); t = v[7] if v else None
+        if not t:
+            t = min((n for n in N if n is not u and id(n) not in usados and na(n, "t") and abs(n["y"] - u["y"] - C["dy"]) < .6 * h), key=lambda n: abs(n["y"] - u["y"] - C["dy"]), default=None)
+            if not t or not (y0 - 8 * h < u["y"] < y1 + 8 * h): continue
+            usados.add(id(t))
+        viz = [n for n in N if n is not u and n is not t and n["xd"] <= t["x"] + .3 * h and abs(n["y"] - u["y"]) < .6 * h]
+        op = {}
+        for c, q, a, b in trios(sorted([*viz, u, t], key=lambda n: n["x"]), 8):
+            k = (round(q, 3), round(b, 2)); c += 0 if abs(a - u["v"]) < .02 * u["v"] else .6
+            if k not in op or c < op[k][0]: op[k] = (c, q, a, b)
+        if v:
+            q = v[8]; k = (round(q, 3), round(t["v"], 2)); op[k] = (min(0. if any(n["v"] == q for n in viz) else .2, op.get(k, (9,))[0]), q, u["v"], t["v"])
+        if op: R.append(dict(op=sorted(op.values())[:6], num=[*viz, u, t], y=u["y"], h=h, xu=u["x"], certo=bool(v)))
+    if not R: return [], 0
+    X = []                                                            # linhas de texto só do lado do nome: a curva do papel não atrapalha
+    for k in sorted((k for k in T if k.x0 < np.polyval(C["u"], k.y) - 2 * h and re.search(r"[A-Za-zÀ-ú]{2}|\d", k.txt) and not re.fullmatch(r"\W*[a-z]{2}\W*", k.txt)), key=lambda k: k.y):
+        a = X and min(X[-3:], key=lambda l: abs(np.mean([z.y for z in l]) - k.y))
+        if a and abs(np.mean([z.y for z in a]) - k.y) < .5 * h and all(min(z.x1, k.x1) - max(z.x0, k.x0) < .35 * min(z.x1 - z.x0, k.x1 - k.x0) for z in a): a.append(k)
+        else: X.append([k])
+    X = [(np.mean([z.y for z in l]), sorted(l, key=lambda z: z.x0)) for l in X]; X = sorted(((y, l, " ".join(z.txt for z in l)) for y, l in X), key=lambda z: z[0]); P, COD = [], []
+    for y, l, s in X:
+        d = "" if IMPOSTO.search(s) or LIXO.search(s) else re.sub(r"\s\d+,\d{3,4}\b", "", nome(s, l)); P.append(d if len(re.findall(r"[A-Za-zÀ-ú]", re.sub(r"[\d.,]*\W*(?:[LTU]?ND|" + UNID + r")\b\W*[xX]?\b", "", d, flags=re.I))) >= 3 and not _cabecalho(d) else "")
+        COD.append(bool(re.match(r"\s*[\dOIl]{2,}[A-Z]{0,3}\b[ -]*[A-Za-z]", s)))
+    SOLTOS = [{valor(z) for z in re.findall(r"(?<![\w.,])\d+(?:[.,]\d+)?(?![\w.,])", s)} for _, _, s in X]; QTD = [min(r["op"])[1] for r in R]
+    Y = np.array([r["y"] for r in R]); yx = np.array([x[0] for x in X] or [-9e9]); melhor = (-9, np.zeros(len(R)), [], None)
+    bom = np.array([bool(x) for x in P] or [False]); cod = np.array(COD or [False]); tem = np.array([[q in z for z in SOLTOS] or [False] for q in QTD]); meio = (Y - Y.mean()) / max(np.ptp(Y), 1); I = np.arange(len(R))
+    for d in np.arange(-1.4, 1.45, .1):                              # nome e valores podem estar desencontrados, e o desencontro muda ao longo do papel
+        for e in np.arange(-1.5, 1.55, .25) if len(R) > 3 else (0.,):
+            z = (d + e * meio) * h; D = abs(yx[None] - (Y + z)[:, None]) / h; k = D.argmin(1); m = D[I, k]; ok = m < .45; par = ok & bom[k]
+            v = (np.sum(par * (1 + .3 * cod[k] - .4 * m)) + .3 * np.sum(ok & tem[I, k]) - .5 * (len(R) - len(set(k[par])))) / len(R) - .25 * abs(d) - .1 * abs(e)
+            if v > melhor[0]: melhor = (v, z, k[par], None)
+    H = np.flatnonzero(bom)                                          # um nome por linha: casa na ordem, mesmo com o papel amassado
+    for j in range(len(H) - len(R) + 1) if len(R) > 1 else ():
+        k = H[j:j + len(R)]; r = (yx[k] - Y) / h; c = np.polyfit(meio, r, 1) if len(R) > 3 else np.array([0., r.mean()]); m = abs(r - np.polyval(c, meio))
+        if m.max() > 1.1 or abs(c[1]) > 1.6 or abs(c[0]) > 2: continue
+        v = (np.sum(1 + .3 * cod[k] - .4 * m) + .3 * np.sum(tem[I, k])) / len(R) - .25 * abs(c[1]) - .1 * abs(c[0])
+        if v > melhor[0]: melhor = (v, r * h, k, k)
+    lado = len(melhor[2]) >= .5 * len(R); Y = Y + melhor[1] if lado else Y
+    F = [(k.y, valor(m[1])) for k in T for m in [UNIT_FINAL.search(k.txt)] if m]
+    for n, r in enumerate(R):
+        a, b = Y[n], Y[n + 1] if n + 1 < len(R) else Y[n] + 6 * h
+        if melhor[3] is not None: k = melhor[3]; B = list(range(k[n], k[n + 1] if n + 1 < len(k) else len(X)))
+        elif lado: B = [i for i in range(len(X)) if a - .5 * h <= yx[i] < b - .5 * h]
+        else: a0 = Y[n - 1] if n else a - 3.5 * h; B = [i for i in range(len(X)) if a0 + .5 * h < yx[i] <= a + .5 * h]
+        ult, junto = None, []
+        for i in B:
+            if ult is not None and yx[i] - ult > 2.2 * h or FIM.search(X[i][2]) or _cabecalho(X[i][2]) or re.match(r"\W*(?:OBS|PESO|VOLUME|VALOR|TOTAL)", X[i][2], re.I):
+                if lado: break
+                junto = []; ult = None; continue
+            if lado and COD[i] and any(COD[z] for z in junto): break                 # começou outro produto, cujos valores não apareceram
+            ult = yx[i]; junto.append(i)
+        u = min(r["op"])[2]; f = [v for y, v in F if v and .95 * u < v < 3 * u and a + .3 * h < y < b + .45 * h]; r["final"] = f[0] if f else None
+        r["junto"] = junto
+    uma = lado and len(R) > 3 and np.median([sum(bool(P[i]) for i in r["junto"]) for r in R]) <= 1      # tabela de uma linha por item: o que sobra é de outro
+    for r in R:
+        junto = r.pop("junto"); nomes = [P[i] for i in junto if P[i]][:1 if uma else None]; r["descricao"] = " ".join(nomes if lado else nomes[-2:]); r["dp"] = bool(r["descricao"]); r["cod"] = any(COD[i] for i in junto[:1])
+        r["k"] = min(range(len(L)), key=lambda i: abs(np.mean([z.y for z in L[i]]) - r["y"])); r["texto"] = 1
+    return R, len(C["votos"])
+
+
 def fechar(itens, totais):
     """Escolhe uma leitura por linha para a soma dar o total da nota, mexendo o mínimo (programação dinâmica).
 
@@ -280,21 +400,55 @@ def _avaliar(it, tot, txt):
     return dict(nota=nota, it=it, fica=fica, total=total, tot=tot, txt=txt, fora=fora)
 
 
+FOLHA = re.compile(r"F[O0]LHA\W*(\d{1,2})\s?[/|]\s?(\d{1,2})\b|F[O0]LHA\W*(\d)(\d)\b", re.I)
+
+
+def _uma_via(it, tot):
+    """A mesma nota impressa duas vezes no papel (1a e 2a via): fica só uma."""
+    n = len(it) // 2; v = [round(min(i["op"])[3], 2) for i in it]
+    igual = n and len(it) == 2 * n and v[:n] == v[n:] and sum(fuzz.token_sort_ratio(a["descricao"], b["descricao"]) > 70 for a, b in zip(it, it[n:])) >= .7 * n
+    return it[:n] if igual and not any(abs(sum(v) - r) < .005 for r in tot) else it
+
+
+def _prefere(c, m):
+    """Entre os itens achados por coluna (c) e por linha (m): vence quem fecha a conta; sem isso, a coluna, se explica a tabela."""
+    sem = lambda a: sum(not i["dp"] or not i["descricao"] for i, _ in a["fica"]); T = lambda a: sorted(round(o[3], 2) for _, o in a["fica"])
+    if (c["total"] is None) != (m["total"] is None): return c["total"] is not None and sem(c) <= .34 * len(c["fica"])
+    if T(c) == T(m) and not any(i.get("final") for i in c["it"]) and [o[1] for _, o in c["fica"]] == [o[1] for _, o in m["fica"]]: return sem(c) < sem(m)     # mesma tabela: na mesma linha, o nome é mais certo
+    if c["total"] is not None: return sem(c) <= sem(m) or len(c["fica"]) > len(m["fica"])
+    junta = lambda a: sum(not i["dp"] or bool(IMPOSTO.search(i["descricao"])) or min(i["op"])[0] >= .6 for i in a["it"])
+    return c["votos"] >= max(2, .4 * len(m["it"])) and len(c["it"]) - 1.5 * junta(c) + .01 >= len(m["it"]) - 1.5 * junta(m) - .5 * max(len(m["it"]) - len(set(T(m))), 0) or c["votos"] >= 2 and any(i.get("final") for i in c["it"])
+
+
 def analisar(w):
-    """Melhor análise de uma leitura do OCR, tentando vários alinhamentos do papel."""
-    melhor = None
-    for a in ALINHAMENTOS:
-        L = linhas(tokens(w, *a))
+    """Melhor análise de uma leitura do OCR, tentando vários alinhamentos do papel e dois jeitos de achar os itens."""
+    melhor = coluna = None
+    for n, a in enumerate(ALINHAMENTOS):
+        T = tokens(w, *a); L = linhas(T)
         txt = [" ".join(t.txt for t in l) for l in L]
         it = _itens(L, txt); tot = {}
         for r in achar_totais(L, txt):
             if r > 1: tot[r] = tot.get(r, 0) + 1
+        ct = dict(tot)
         if len(it) > 1:                               # total solto depois dos itens (rótulo ilegível)
             for l in L[max(i["k"] for i in it) + 1:]:
-                for n in numeros(l):
-                    if n["dec"] and n["v"] > 20: tot.setdefault(n["v"], .5)
+                for x in numeros(l):
+                    if x["dec"] and x["v"] > 20: tot.setdefault(x["v"], .5)
         r = _avaliar(_repetidos(it), tot, txt)
         if melhor is None or r["nota"] > melhor["nota"]: melhor = r
+        if n in (0, 3, 4) and not (coluna and coluna["total"]):
+            it, votos = _itens_colunas(T, L)
+            if votos:
+                for i in it: i["dp"] = i["dp"] or not any(x["dp"] for x in it)
+                it = _uma_via(it, ct); soma = round(sum(min(i["op"])[3] for i in it), 2)
+                usados = {id(x) for i in it for x in i["num"]}
+                if len(it) > 1 and soma not in ct and any(x["dec"] and abs(x["v"] - soma) < .005 and id(x) not in usados for l in L for x in numeros(l)): ct[soma] = 1      # a soma exata está impressa em algum lugar
+                r = _avaliar(it, ct, txt); r["votos"] = votos; r["nota"] += .3 * votos - .5 * (len(it) - votos) - .8 * sum(not i["dp"] for i in it)
+                if coluna is None or r["nota"] > coluna["nota"]: coluna = r
+    if coluna and _prefere(coluna, melhor): coluna["nota"] = max(coluna["nota"], melhor["nota"] + .5); melhor = coluna
+    F = [[int(x) for x in m.groups() if x] for l in melhor["txt"] for m in FOLHA.finditer(l)]; F = [f for f in F if 1 <= f[0] <= f[1] <= 9]
+    melhor["folha"] = F[0] if F else None; melhor["folhas"] = F       # um PDF pode trazer todas as folhas na mesma imagem
+    melhor["valores"] = sorted({x["v"] for l in L for x in numeros(l) if x["dec"] and x["v"] > 20})
     return melhor
 
 
@@ -311,7 +465,7 @@ def _repetidos(U):
     """Tira a linha vizinha com os mesmos valores (nome numa linha, números na outra) e fica com o melhor nome."""
     R = []
     for i in U:
-        i["texto"] = -1 if _cabecalho(i["descricao"]) else len(re.findall(r"[A-Za-z]{3,}", i["descricao"])) + i["cod"]
+        i["texto"] = -1 if _cabecalho(i["descricao"]) or IMPOSTO.search(i["descricao"]) else len(re.findall(r"[A-Za-z]{3,}", i["descricao"])) + i["cod"]
         o = min(i["op"]); a = R and min(R[-1]["op"])
         if a and o[0] < .6 and a[0] < .6 and round(o[3], 2) == round(a[3], 2) and round(o[1], 3) == round(a[1], 3) and min(i["texto"], R[-1]["texto"]) < 1:
             if i["texto"] > R[-1]["texto"]: R[-1] = i
@@ -348,11 +502,11 @@ def fundir(analises):
     analises = sorted((a for a in analises if a["it"]), key=lambda a: -a["nota"])
     U = []; larg = [max([n["x"] for i in a["it"] for n in i["num"]] or [1]) for a in analises]
     for a, w in zip(analises, larg):
-        novo = [dict(i, nomes=[i["descricao"]], ops=[i["op"]], nums=[[dict(n, x=n["x"] / w) for n in i["num"]]]) for i in a["it"]]
+        novo = [dict(i, nomes=[i["descricao"]], ops=[i["op"]], nums=[[dict(n, x=n["x"] / w) for n in i["num"]]], fins=[[i["final"]] if i.get("final") else []]) for i in a["it"]]
         if not U: U = novo; continue
         J = []
         for x, y in _alinhar(U, novo):
-            if x and y: J.append(dict(x, nomes=x["nomes"] + y["nomes"], ops=x["ops"] + y["ops"], nums=x["nums"] + y["nums"], op=x["op"] + y["op"], dp=x["dp"] or y["dp"], cod=x["cod"] or y["cod"]))
+            if x and y: J.append(dict(x, nomes=x["nomes"] + y["nomes"], ops=x["ops"] + y["ops"], nums=x["nums"] + y["nums"], fins=x["fins"] + y["fins"], op=x["op"] + y["op"], dp=x["dp"] or y["dp"], cod=x["cod"] or y["cod"]))
             else: J.append(x or y)
         U = J
     tot = {}
@@ -368,8 +522,48 @@ def fundir(analises):
             for c, q, u, t in O:
                 k = (round(q, 3), round(t, 2)); V.setdefault(k, []).append((c, q, u, t))
         i["op"] = sorted((max(min(v)[0] - .2 * (len(v) - 1), 0) if min(v)[0] < 1 else min(v)[0] - .1 * (len(v) - 1), *min(v)[1:]) for v in V.values())[:8]
+        i["finais"] = [f for l in i["fins"] for f in l]
         i["pular"] = max(.35 * len(i["ops"]) - .3 * min(min(i["op"])[0], 1), .1)
     return _repetidos(U), tot
+
+
+def _partes(analises):
+    """Junta as fotos. Folhas diferentes (FOLHA 1/2 e 2/2) somam itens; o resto é alinhado pelos nomes, o que serve tanto
+    para outra foto do mesmo papel quanto para a nota fotografada em pedaços."""
+    G = {}
+    for a in analises: G.setdefault(a.get("foto", 0), []).append(a)
+    P = {}; soltas = []                                               # folha -> análises
+    for A in G.values():
+        f = [tuple(a["folha"]) for a in A if a.get("folha")]; f = max(f, key=f.count) if f else None
+        if f: P.setdefault(f, []).extend(A)
+        else: soltas.append(A)
+    if len(P) < 2: U, tot = fundir(analises); return U, tot, 1
+    U = {f: fundir(A)[0] for f, A in P.items()}
+    for A in soltas:                                                  # foto sem número de folha legível: vai para a folha mais parecida
+        V = fundir(A)[0]; f = max(U, key=lambda f: sum(bool(x and y) and _parecido(x, y) > .2 for x, y in _alinhar(U[f], V)) if U[f] and V else 0)
+        P[f] += A; U[f] = fundir(P[f])[0]
+    tot = {}
+    for a in analises:
+        for r, n in a["tot"].items(): tot[r] = tot.get(r, 0) + n
+    T = [i for f in sorted(U) for i in U[f]]
+    for i in T: i["pular"] = max(i["pular"], .9)
+    for r in {round(sum(min(i["op"])[3] for i in T), 2)} & {x for a in analises for x in a.get("valores", ())}: tot.setdefault(r, 1)
+    return T, tot, len(P)
+
+
+def _preco_final(r):
+    """Nota que traz o preço unitário já com imposto: é o que a compra custa. Vale quando a soma dá o total pago, ou quando todos os itens têm."""
+    I = r["fica"]; F = []
+    for i, o in I:
+        f = [x for x in i.get("finais") or [i.get("final")] if x]; F.append(max(f, key=lambda x: (f.count(x), x)) if f else None)
+    n = sum(x is not None for x in F)
+    if not n or n < .6 * len(F): return None
+    soma = sum(o[1] * x for (_, o), x in zip(I, F) if x); fol = .0055 * sum(o[1] for _, o in I) + .005
+    T = [x for x in r["tot"] if x > soma - fol]; total = min((x for x in T if abs(x - soma) <= fol), key=lambda x: abs(x - soma), default=None) if n == len(F) else None
+    if n == len(F) - 1:                                               # falta um só: sai da diferença
+        k = F.index(None); o = I[k][1]; c = [(x - soma) / o[1] for x in sorted(T, key=lambda x: -r["tot"][x])]; c = [x for x in c if .98 * o[2] < x < 2 * o[2]]
+        if c and r["total"]: F[k] = round(c[0], 2); total = round(soma + c[0] * o[1], 2)
+    return (F, total) if None not in F else None
 
 
 def _um_digito(a, b):
@@ -391,34 +585,42 @@ def fecha(r):
     return r["estado"] == "CONFERE" and all(i["custo"] < .6 for i in r["itens"])
 
 
+def _melhor_nome(D):
+    """O nome mais parecido com os das outras leituras; no empate, o mais completo."""
+    return max(D, key=lambda d: (round(sum(fuzz.ratio(d, e) for e in D) / len(D) / 4), len(d)))
+
+
 def _resultado(r):
-    itens = []
+    itens = []; final = _preco_final(r)
     for i, o in r["fica"]:
-        x = dict(descricao=max(i.get("nomes", [i["descricao"]]), key=lambda d: (i.get("nomes", [d]).count(d), len(d))), nomes=list(dict.fromkeys(i.get("nomes", [i["descricao"]]))),
+        x = dict(descricao=_melhor_nome(i.get("nomes") or [i["descricao"]]), nomes=list(dict.fromkeys(i.get("nomes", [i["descricao"]]))),
                  qtd=o[1], unit=round(o[2], 6), total=round(o[3], 2), custo=round(o[0], 2))
         # a soma não distingue 1 x 74,00 de 74 x 1,00
         if x["unit"] == 1 and x["qtd"] > 1: x.update(qtd=1.0, unit=x["total"], custo=max(x["custo"], .6))
         elif 1 < x["qtd"] != int(x["qtd"]) and round(x["qtd"], 2) == x["qtd"] and x["unit"] == int(x["unit"]): x.update(qtd=x["unit"], unit=x["qtd"], custo=max(x["custo"], .6))   # 3,79 x 600; peso tem 3 casas
         elif x["unit"] <= 10 and x["unit"] == int(x["unit"]) and x["qtd"] > x["unit"]: x["custo"] = max(x["custo"], .6)
         itens.append(x)
-    tot = r["tot"]
+    if final:
+        for x, f in zip(itens, final[0]): x.update(unit_sem_imposto=x["unit"], unit=f, total=round(x["qtd"] * f, 2))
+    tot = r["tot"]; pago = final and final[1]
     return dict(itens=itens, soma=round(sum(i["total"] for i in itens), 2), linhas=r["txt"],
-                total_nota=r["total"] or (max(tot, key=lambda t: (tot[t], t)) if tot else None), totais=tot,
-                estado="CONFERE" if r["total"] and not r["fora"] else "REVISAR")
+                total_nota=pago or (not final and r["total"]) or (max((t for t in tot if not final or t >= .98 * sum(i["total"] for i in itens)), key=lambda t: (tot[t], t), default=None) if final else None) or (max(tot, key=lambda t: (tot[t], t)) if tot else None), totais=tot,
+                com_imposto=bool(final), partes=r.get("partes", 1), folha=r.get("folha"),
+                estado="CONFERE" if (pago or not final and r["total"]) and not r["fora"] else "REVISAR")
 
 
 def ler_nota(analises, precos=None):
     """Itens da nota a partir de todas as leituras feitas até aqui. precos(nomes) devolve os preços habituais do produto."""
     r = max(analises, key=lambda a: a["nota"])
     if r["it"] and (len(analises) > 1 or precos and (r["total"] is None or r["fora"])):
-        U, tot = fundir(analises)
+        U, tot, partes = _partes(analises)
         if precos:
             for i in U:
                 P = precos(i["nomes"])
                 if P: _usar_precos(i, P)
-        f = _avaliar(U, tot, r["txt"])
+        f = _avaliar(U, tot, r["txt"]); f.update(partes=partes, folha=r.get("folha"))
         fechou = r["total"] is not None and not r["fora"]                 # uma leitura que já fecha só perde para outra com mais itens
-        if r["total"] is None or f["total"] is not None and not f["fora"] and (not fechou or len(f["fica"]) > len(r["fica"])): r = f
+        if r["total"] is None or partes > 1 or f["total"] is not None and not f["fora"] and (not fechou or len(f["fica"]) > len(r["fica"])): r = f
     return _resultado(r)
 
 

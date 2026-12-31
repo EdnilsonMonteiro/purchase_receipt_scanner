@@ -37,18 +37,18 @@
 
     <t t-name="purchase_receipt_scanner.ScanDialog">
         <Dialog title="title" size="'md'" footer="state.step !== 'start' and state.step !== 'reading' and state.step !== 'reader'">
-            <input type="file" accept="image/*,.heic,.heif,.pdf,application/pdf" class="d-none" t-ref="file" t-on-change="onFile"/>
+            <input type="file" multiple="1" accept="image/*,.heic,.heif,.pdf,application/pdf" class="d-none" t-ref="file" t-on-change="onFile"/>
             <input type="file" accept="image/*" capture="environment" class="d-none" t-ref="camera" t-on-change="onFile"/>
 
             <ReaderStatus t-if="state.step === 'reader'" onReady="() => this.checkReader()"/>
 
             <div t-elif="state.step === 'start'" t-on-dragover.prevent="() => {}" t-on-drop.prevent="onDrop">
                 <div t-if="state.error" class="alert alert-danger" role="alert" t-esc="state.error"/>
-                <p t-if="state.retake">A foto anterior continua valendo: vou juntar as duas para acertar mais.</p>
-                <p t-else="">Fotografe a nota inteira, de frente, com o papel esticado e boa luz.</p>
+                <p t-if="state.retake">O que já foi lido continua valendo. Pode ser outra foto do mesmo papel, para acertar mais, ou a folha que faltou.</p>
+                <p t-else="">Fotografe a nota inteira, de frente, com o papel esticado e boa luz. Se ela tiver mais de uma folha, escolha todas as fotos de uma vez ou envie uma depois da outra. Nota comprida pode ir em pedaços: deixe dois itens repetidos entre uma foto e outra.</p>
                 <div class="d-grid gap-2">
                     <button t-if="mobile or webcam" type="button" class="btn btn-primary btn-lg" t-on-click="takePhoto"><i class="fa fa-camera me-2"/>Tirar foto</button>
-                    <button type="button" class="btn btn-lg" t-att-class="mobile or webcam ? 'btn-secondary' : 'btn-primary'" t-on-click="() => this.fileInput.el.click()"><i class="fa fa-folder-open me-2"/>Escolher foto ou PDF</button>
+                    <button type="button" class="btn btn-lg" t-att-class="mobile or webcam ? 'btn-secondary' : 'btn-primary'" t-on-click="() => this.fileInput.el.click()"><i class="fa fa-folder-open me-2"/>Escolher fotos ou PDF</button>
                 </div>
                 <p t-if="!mobile and !webcam" class="text-muted small mt-3 mb-0">A câmera deste computador só abre em endereço https ou no próprio servidor. No celular, o botão de tirar foto aparece normalmente.</p>
             </div>
@@ -69,8 +69,8 @@
                     <img t-if="state.preview" t-att-src="state.preview" class="o_receipt_preview_small" alt="Foto enviada"/>
                     <div>
                         <div class="alert alert-warning" role="alert" t-esc="state.warning"/>
-                        <p t-if="state.items" class="mb-0">Consegui ler <t t-esc="state.items"/> <t t-esc="state.items === 1 ? 'item' : 'itens'"/>, mas a conta não fecha com o total. Se tirar outra foto, uso as duas juntas.</p>
-                        <p t-else="" class="mb-0">Não consegui ler os itens. Se tirar outra foto, uso as duas juntas.</p>
+                        <p t-if="state.items" class="mb-0">Consegui ler <t t-esc="state.items"/> <t t-esc="state.items === 1 ? 'item' : 'itens'"/>, mas a conta não fecha com o total. Se enviar mais uma foto, uso todas juntas.</p>
+                        <p t-else="" class="mb-0">Não consegui ler os itens. Se enviar mais uma foto, uso todas juntas.</p>
                     </div>
                 </div>
             </div>
@@ -83,7 +83,7 @@
                     <button type="button" class="btn btn-secondary" t-on-click="cancelCamera">Voltar</button>
                 </t>
                 <t t-if="state.step === 'bad'">
-                    <button type="button" class="btn btn-primary" t-on-click="retake"><i class="fa fa-camera me-1"/>Tirar outra foto</button>
+                    <button type="button" class="btn btn-primary" t-on-click="retake"><i class="fa fa-camera me-1"/>Enviar mais uma foto</button>
                     <button type="button" class="btn btn-secondary" t-on-click="review">Editar manualmente</button>
                 </t>
                 <t t-if="state.step === 'failed'">
